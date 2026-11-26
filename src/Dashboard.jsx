@@ -781,6 +781,20 @@ export default function Dashboard() {
                                                         </span>
                                                     </button>
                                                 )}
+                                                {/* Missing fields, shown on the row rather than only
+                                                    inside the invoice. A missing GST is the one that
+                                                    costs: the vendor re-issues, and the correction
+                                                    arrives weeks later looking like a duplicate. */}
+                                                {(invoice.data_warnings || []).map(w => (
+                                                    <div
+                                                        key={w.code}
+                                                        title={w.detail}
+                                                        className="flex items-center text-orange-800 bg-orange-50 px-2.5 py-1 rounded-full w-max border border-orange-200"
+                                                    >
+                                                        <AlertCircle size={12} className="mr-1 flex-shrink-0" />
+                                                        <span className="text-xs font-bold">{w.label}</span>
+                                                    </div>
+                                                ))}
                                                 {invoice.bank_check?.status === 'unverified' && (
                                                     <div
                                                         title="This invoice carries bank details but the vendor master has none to check them against"
