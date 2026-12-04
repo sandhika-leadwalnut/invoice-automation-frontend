@@ -1,5 +1,121 @@
-import React, { useState } from 'react';
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { ChevronRight, ChevronDown, Search, X } from 'lucide-react';
+
+/**
+ * Pick a ledger by typing, instead of scrolling a list of every account.
+ *
+ * Zoho's chart of accounts runs to a few hundred entries, which a plain
+ * <select> presents as one long scroll with no way to narrow it - Finance
+ * asked for this.
+ *
+ * Typing filters but never selects: the value only changes when a suggestion
+ * is actually chosen. What is stored is an account_id, and a typed name that
+ * resembles a ledger is not one, so a free-text entry would either be dropped
+ * silently or booked somewhere nobody chose.
+ */
+function LedgerPicker({ value, accounts = [], onChange, width = "w-72" }) {
+    const selected = accounts.find(a => String(a.account_id) === String(value || ""));
+    const [query, setQuery] = useState("");
+    const [open, setOpen] = useState(false);
+    const [cursor, setCursor] = useState(0);
+    const inputRef = useRef(null);
+
+    // Every word has to appear somewhere, so "dev tech" finds "Software
+    // Development & Technical consultancy" without needing the exact phrase.
+    const matches = useMemo(() => {
+        const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        // Never truncated. A capped list silently hides ledgers, and the one
+        // that is missing is indistinguishable from one that does not exist.
+        // The list scrolls; a few hundred rows cost nothing.
+        if (!words.length) return accounts;
+        return accounts.filter(a => {
+            const hay = `${a.account_name || ''} ${a.account_type || ''}`.toLowerCase();
+            return words.every(w => hay.includes(w));
+        });
+    }, [query, accounts]);
+
+    const pick = (acc) => {
+        onChange(acc ? String(acc.account_id) : "");
+        setQuery("");
+        setOpen(false);
+        inputRef.current?.blur();
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === "ArrowDown") {
+            e.preventDefault(); setOpen(true);
+            setCursor(c => Math.min(c + 1, matches.length - 1));
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault(); setCursor(c => Math.max(c - 1, 0));
+        } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (open && matches[cursor]) pick(matches[cursor]);
+        } else if (e.key === "Escape") {
+            setOpen(false); setQuery("");
+        }
+    };
+
+    return (
+        <div className={`relative ${width}`}>
+            <div className="flex items-center bg-white border border-emerald-200 rounded-md shadow-sm px-2 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500">
+                <Search size={14} className="text-slate-400 shrink-0" />
+                <input
+                    ref={inputRef}
+                    type="text"
+                    value={open ? query : (selected?.account_name || "")}
+                    placeholder={selected ? "" : "Type to search ledgers…"}
+                    onFocus={() => { setOpen(true); setQuery(""); setCursor(0); }}
+                    onBlur={() => setOpen(false)}
+                    onChange={(e) => { setQuery(e.target.value); setOpen(true); setCursor(0); }}
+                    onKeyDown={onKeyDown}
+                    className="w-full px-2 py-1.5 text-sm font-medium bg-transparent focus:outline-none text-ellipsis"
+                />
+                {selected && !open && (
+                    <button
+                        type="button"
+                        title="Clear ledger"
+                        onMouseDown={(e) => { e.preventDefault(); pick(null); }}
+                        className="shrink-0 text-slate-400 hover:text-slate-700"
+                    >
+                        <X size={14} />
+                    </button>
+                )}
+            </div>
+
+            {open && (
+                // In flow, not absolutely positioned: this sits inside a
+                // horizontally scrolling region, which would clip a floating
+                // panel. Pushing the content down costs nothing here.
+                <div className="mt-1 max-h-64 overflow-y-auto border border-slate-200 rounded-md bg-white shadow-lg divide-y divide-slate-100">
+                    {/* So it is visible that nothing is being hidden. */}
+                    <div className="px-3 py-1 text-[11px] uppercase tracking-wider text-slate-400 bg-slate-50 sticky top-0">
+                        {matches.length} of {accounts.length} ledgers
+                    </div>
+                    {matches.length === 0 && (
+                        <div className="px-3 py-2 text-sm text-slate-400 italic">
+                            No ledger matches “{query}”
+                        </div>
+                    )}
+                    {matches.map((acc, i) => (
+                        <div
+                            key={acc.account_id}
+                            onMouseDown={(e) => { e.preventDefault(); pick(acc); }}
+                            onMouseEnter={() => setCursor(i)}
+                            className={`px-3 py-1.5 text-sm cursor-pointer ${
+                                i === cursor ? "bg-emerald-50 text-emerald-900" : "text-slate-700"
+                            } ${String(acc.account_id) === String(value) ? "font-bold" : ""}`}
+                        >
+                            {acc.account_name}
+                            {acc.account_type && (
+                                <span className="text-xs text-slate-400 ml-1">({acc.account_type})</span>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
 
 const isObject = (val) => val !== null && typeof val === 'object' && !Array.isArray(val);
 const isArray = (val) => Array.isArray(val);
@@ -127,24 +243,13 @@ function ArrayEditor({ value, path, onChange, zohoItems, zohoAccounts, tdsTaxes,
 
 
             {expanded && isArrayOfObjects && hasAccountId && (
-                <div className="mt-3 px-4 py-3 bg-emerald-50/80 border border-emerald-100 rounded-lg flex items-center space-x-3 w-max shadow-sm max-w-full">
-                    <span className="text-sm font-bold text-emerald-800 whitespace-nowrap">Apply Ledger to all rows:</span>
-                    <select
+                <div className="mt-3 px-4 py-3 bg-emerald-50/80 border border-emerald-100 rounded-lg flex items-start space-x-3 w-max shadow-sm max-w-full">
+                    <span className="text-sm font-bold text-emerald-800 whitespace-nowrap pt-2">Apply Ledger to all rows:</span>
+                    <LedgerPicker
                         value={bulkAccountId}
-                        onChange={(e) => {
-                            const val = e.target.value;
-                            const newValArray = value.map(it => ({ ...it, account_id: val }));
-                            onChange(path, newValArray);
-                        }}
-                        className="shadow-sm font-medium sm:text-sm rounded-md px-3 py-1.5 border border-emerald-200 focus:ring-emerald-500 focus:border-emerald-500 bg-white w-64 text-ellipsis overflow-hidden whitespace-nowrap"
-                    >
-                        <option value="">-- Multiple / Default (No Account) --</option>
-                        {zohoAccounts.map(acc => (
-                            <option key={acc.account_id} value={acc.account_id}>
-                                {acc.account_name} {acc.account_type ? `(${acc.account_type})` : ''}
-                            </option>
-                        ))}
-                    </select>
+                        accounts={zohoAccounts}
+                        onChange={(val) => onChange(path, value.map(it => ({ ...it, account_id: val })))}
+                    />
                 </div>
             )}
 
